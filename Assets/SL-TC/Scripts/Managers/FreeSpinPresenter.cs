@@ -499,7 +499,8 @@ internal class FreeSpinPresenter : MonoBehaviour
     var spine = congratsSpine != null ? congratsSpine : congratsPopup?.GetComponentInChildren<Spine.Unity.SkeletonGraphic>(true);
     if (spine != null)
     {
-      if (spine.AnimationState == null) spine.Initialize(false);
+      if (!spine.IsValid || spine.AnimationState == null) spine.Initialize(true);
+      spine.freeze = false;
       spine.Skeleton?.SetToSetupPose();
       spine.AnimationState?.ClearTracks();
       spine.AnimationState?.SetAnimation(0, congratsPopupAnim, loop: false);
@@ -592,8 +593,7 @@ internal class FreeSpinPresenter : MonoBehaviour
     if (congratsCollectButton != null) congratsCollectButton.interactable = active;
     if (congratsTotalWinText != null && congratsTotalWinText.TryGetComponent<Button>(out var textBtn))
       textBtn.interactable = active;
-    SetButton(startButton, active);
-    SetButton(startButtonPortrait, active);
+    uiManager?.SetTakeButton(active, OnCollectPressed);
   }
 
   public void OnCollectPressed()

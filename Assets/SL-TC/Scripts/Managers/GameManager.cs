@@ -62,6 +62,8 @@ public class GameManager : MonoBehaviour
   internal bool initializationFailed;
 
   private Coroutine spinCoroutine;
+  private double spinStartBalance, spinSyncDrop;
+  private bool balanceSyncedDuringSpin;
   private bool stopRequested;
   internal bool IsStopRequested => stopRequested;
 
@@ -78,10 +80,21 @@ public class GameManager : MonoBehaviour
 
   internal void OnInitDataReceived(GameConfig config, PlayerData player, List<List<int>> initialMatrix)
   {
+    StopAllCoroutines();
+    freeSpinPresenter?.CancelImmediate();
+    slotView?.ClearStickyWilds();
+
     gameConfig = config;
-    playerData = player;
+    playerData = player ?? new PlayerData();
+    if (!InitDataConverter.IsValidBalance(playerData.balance)) playerData.balance = 0;
+    lastResult = null; spinStartBalance = playerData.balance;
+    balanceSyncedDuringSpin = stopRequested = isInFreeSpins = waitingForFreeSpinStart = pendingTreasureHunt = isAutoPlaying = false;
+    freeSpinsRemaining = freeSpinsUsed = autoPlayTotalRounds = autoPlayRemainingRounds = 0;
+    currentRound = pendingRound = null; pendingHuntData = null; _pendingBonusResult = null; spinCoroutine = autoPlayCoroutine = null;
+    currentState = GameState.Idle;
     currentBetIndex = playerData.currentBetIndex;
     UpdateBetAmount();
+    playerData.currentBetIndex = currentBetIndex;
 
     // if (initialMatrix != null && slotView != null)
     // {
@@ -93,15 +106,27 @@ public class GameManager : MonoBehaviour
     // if (pigMeters != null && gameConfig.features != null) pigMeters.SeedFromInit(gameConfig.features);
 
     isInitialized = true;
-    currentState = GameState.Idle;
-
-    uiManager.OnGameInitialized();
+    uiManager?.OnGameInitialized();
 
     if (bonusManager == null)
       bonusManager = BonusManager.Instance ?? Object.FindFirstObjectByType<BonusManager>(FindObjectsInactive.Include);
 
     if (bonusManager != null && gameConfig?.features?.treasureHunt != null)
       bonusManager.InitFromConfig(gameConfig.features.treasureHunt);
+
+    int fsRemaining = gameConfig?.features?.freeSpinsRemaining ?? 0;
+    if (fsRemaining > 0)
+    {
+      double reconnectWin = gameConfig?.features?.gameState != null && InitDataConverter.IsValidBalance(gameConfig.features.gameState.totalFreeSpinsWin)
+          ? gameConfig.features.gameState.totalFreeSpinsWin : 0;
+      isInFreeSpins = true;
+      freeSpinsRemaining = fsRemaining;
+      currentRound = FreeSpinRound.FromTrigger(fsRemaining, reconnectWin);
+      uiManager?.OnFreeSpinsStarted(fsRemaining);
+      uiManager?.ShowFreeSpinDisplay(fsRemaining);
+      if (uiManager != null && Application.isPlaying && uiManager.gameObject.activeInHierarchy)
+        uiManager.StartCoroutine(uiManager.SwitchBackground(freeSpin: true));
+    }
 
     bool reconnectTreasureHunt = (gameConfig?.features != null && (gameConfig.features.treasureHuntActive || (gameConfig.features.treasureHunt != null && gameConfig.features.treasureHunt.triggered)))
         || HasTreasureHunt(gameConfig?.features?.activeFeature);
@@ -110,9 +135,11 @@ public class GameManager : MonoBehaviour
     {
       pendingTreasureHunt = true;
       pendingHuntData = new TreasureHuntData { triggered = true, isReconnect = true };
-      uiManager.DisableControlsDuringWinAnimation();
-      StartCoroutine(ProcessSpecialFeaturesAfterWin());
+      uiManager?.DisableControlsDuringWinAnimation();
+      if (gameObject.activeInHierarchy) StartCoroutine(ProcessSpecialFeaturesAfterWin());
     }
+    else if (fsRemaining > 0 && socketManager != null && socketManager.isConnected && gameObject.activeInHierarchy)
+      StartCoroutine(DelayBeforeNextFreeSpin());
   }
 
   #endregion
@@ -121,7 +148,7 @@ public class GameManager : MonoBehaviour
 
   internal void IncreaseBet()
   {
-    if (currentState != GameState.Idle || isAutoPlaying) return;
+    if (currentState != GameState.Idle || isAutoPlaying || isInFreeSpins) return;
     if (gameConfig == null || gameConfig.availableBets == null || gameConfig.availableBets.Count == 0) return;
 
     int maxIndex = gameConfig.availableBets.Count - 1;
@@ -145,7 +172,7 @@ public class GameManager : MonoBehaviour
 
   internal void DecreaseBet()
   {
-    if (currentState != GameState.Idle || isAutoPlaying) return;
+    if (currentState != GameState.Idle || isAutoPlaying || isInFreeSpins) return;
     if (gameConfig == null || gameConfig.availableBets == null || gameConfig.availableBets.Count == 0) return;
 
     int maxIndex = gameConfig.availableBets.Count - 1;
@@ -179,7 +206,9 @@ public class GameManager : MonoBehaviour
 
   private void UpdateBetAmount()
   {
-    currentBetAmount = gameConfig.availableBets[currentBetIndex];
+    int count = gameConfig?.availableBets?.Count ?? 0;
+    currentBetIndex = count > 0 ? Mathf.Clamp(currentBetIndex, 0, count - 1) : 0;
+    currentBetAmount = count > 0 ? gameConfig.availableBets[currentBetIndex] : 0;
   }
 
   #endregion
@@ -192,7 +221,7 @@ public class GameManager : MonoBehaviour
     if (pendingTreasureHunt || (BonusManager.Instance != null && BonusManager.Instance.IsBonusRoundActive)) return;
 
     if (currentState != GameState.Idle) return;
-    if (!socketManager.isConnected) return;
+    if (socketManager == null || !socketManager.isConnected || playerData == null) return;
 
     double totalPay = GetTotalPay();
     if (!isInFreeSpins && playerData.balance < totalPay)
@@ -210,6 +239,7 @@ public class GameManager : MonoBehaviour
   internal void RequestStop()
   {
     if (currentState != GameState.Spinning) return;
+    if (isInFreeSpins) return;
 
     if (isAutoPlaying)
     {
@@ -237,15 +267,10 @@ public class GameManager : MonoBehaviour
     }
 
     lastResult = null;
+    spinStartBalance = playerData != null ? playerData.balance : 0;
+    balanceSyncedDuringSpin = false;
     currentState = GameState.Spinning;
     stopRequested = false;
-
-    // Deduct total pay from balance on spin start (except in free spins)
-    if (!isInFreeSpins)
-    {
-      playerData.balance -= GetTotalPay();
-      if (playerData.balance < 0) playerData.balance = 0;
-    }
 
     uiManager.OnSpinStarted();
 
@@ -337,6 +362,8 @@ public class GameManager : MonoBehaviour
     {
       spins = lastResult.scatter.spinsAwarded > 0 ? lastResult.scatter.spinsAwarded : lastResult.serverSpinsRemaining;
     }
+    else if (lastResult.serverSpinsRemaining > 0)
+      spins = lastResult.serverSpinsRemaining;
     else
     {
       int scatterCount = CountScatterSymbols(lastResult.resultMatrix);
@@ -344,17 +371,14 @@ public class GameManager : MonoBehaviour
       {
         var spinsByCount = gameConfig?.features?.freeGames?.spinsByCount
                            ?? gameConfig?.initData?.features?.freeGames?.spinsByCount;
-        if (spinsByCount != null)
-          spins = scatterCount == 3 ? spinsByCount._3 : (scatterCount == 4 ? spinsByCount._4 : spinsByCount._5);
-        else
-          spins = scatterCount == 3 ? 7 : (scatterCount == 4 ? 9 : 11);
+        spins = spinsByCount != null
+            ? (scatterCount == 3 ? spinsByCount._3 : (scatterCount == 4 ? spinsByCount._4 : spinsByCount._5))
+            : (scatterCount == 3 ? 7 : (scatterCount == 4 ? 9 : 11));
       }
-      else if (lastResult.serverSpinsRemaining > 0)
-        spins = lastResult.serverSpinsRemaining;
     }
 
     if (spins > 0)
-      pendingRound = FreeSpinRound.FromTrigger(spins, lastResult.winAmount);
+      pendingRound = FreeSpinRound.FromTrigger(spins, 0);
   }
 
 
@@ -375,7 +399,8 @@ public class GameManager : MonoBehaviour
     // reads currentRound.accumulatedWin, so doing it after (as ProcessSpinResult used to) left
     // the bottom bar showing the previous spin's total all the way through this one.
     if (isInFreeSpins && currentRound != null && lastResult != null)
-      currentRound.RecordSpin(lastResult.winAmount, lastResult.serverSpinsRemaining);
+      currentRound.RecordSpin(lastResult.winAmount, lastResult.serverSpinsRemaining,
+          lastResult.hasServerTotalRoundWin ? lastResult.serverTotalRoundWin : (double?)null);
 
     // The HUD updates straight away and the state returns to Idle; the win presentation
     // plays out on top and does not gate that. SlotView fires OnWinAnimationComplete at the
@@ -481,11 +506,13 @@ public class GameManager : MonoBehaviour
         currentState = GameState.Idle;
         uiManager.OnSpinCompleted(null);
       }
-      uiManager.UpdateBalanceDisplay(force: true);
+      uiManager.UpdateBalanceDisplay(force: !isInFreeSpins);
 
       if (isInFreeSpins)
       {
-        ResumeAfterSpecialFeature();
+        if (lastResult != null) ResumeAfterSpecialFeature();
+        else if (freeSpinsRemaining > 0 && socketManager != null && socketManager.isConnected) StartCoroutine(DelayBeforeNextFreeSpin());
+        else if (freeSpinsRemaining <= 0) EndFreeSpins();
         yield break;
       }
 
@@ -560,6 +587,32 @@ public class GameManager : MonoBehaviour
     _pendingBonusResult = result;
   }
 
+  internal void ApplyServerBalanceSync(double balance)
+  {
+    if (!InitDataConverter.IsValidBalance(balance)) return;
+    if (IsSpinning() && lastResult == null)
+    {
+      if (!balanceSyncedDuringSpin) spinSyncDrop = 0;
+      balanceSyncedDuringSpin = true;
+      double prev = playerData != null ? playerData.balance : spinStartBalance;
+      if (prev > balance) spinSyncDrop = prev - balance;
+    }
+    if (playerData != null) playerData.balance = balance;
+    if (lastResult?.playerData != null) lastResult.playerData.balance = balance;
+    uiManager?.UpdateBalanceDisplay();
+  }
+
+  internal double GetSpinFallbackBaseBalance(double totalPay, double winAmount)
+  {
+    double currentBalance = playerData != null ? playerData.balance : 0;
+    if (!balanceSyncedDuringSpin) return currentBalance;
+    double afterBet = System.Math.Max(0, spinStartBalance - totalPay);
+    double afterWin = System.Math.Max(0, spinStartBalance - totalPay + winAmount);
+    if (System.Math.Abs(currentBalance - afterBet) <= 1e-6 || System.Math.Abs(currentBalance - afterWin) <= 1e-6)
+      return spinStartBalance;
+    return (totalPay > 0 && System.Math.Abs(spinSyncDrop - totalPay) <= 1e-6) ? currentBalance + totalPay : currentBalance;
+  }
+
   internal BonusResultData ConsumePendingBonusResult()
   {
     var r = _pendingBonusResult;
@@ -570,6 +623,7 @@ public class GameManager : MonoBehaviour
   internal void OnSpinResultReceived(SpinResult result)
   {
     lastResult = result;
+    balanceSyncedDuringSpin = false;
 
     // The server's remaining count is taken as soon as it lands, so the round-over check
     // never runs on a stale value.
@@ -580,7 +634,7 @@ public class GameManager : MonoBehaviour
     if (isInFreeSpins && result.serverSpinsRemaining >= 0)
     {
       freeSpinsRemaining = result.serverSpinsRemaining;
-      freeSpinsUsed = currentRound != null ? currentRound.totalSpins - freeSpinsRemaining : 0;
+      freeSpinsUsed = currentRound != null ? Mathf.Max(0, currentRound.totalSpins - freeSpinsRemaining) : 0;
     }
   }
 
@@ -688,7 +742,7 @@ public class GameManager : MonoBehaviour
   internal void StartAutoPlay(int rounds)
   {
     if (pendingTreasureHunt || (BonusManager.Instance != null && BonusManager.Instance.IsBonusRoundActive)) return;
-    if (currentState != GameState.Idle) return;
+    if (currentState != GameState.Idle || isInFreeSpins) return;
 
     // Check balance BEFORE locking any UI — if insufficient, show popup and bail.
     double totalPay = GetTotalPay();
@@ -717,7 +771,7 @@ public class GameManager : MonoBehaviour
       autoPlayCoroutine = null;
     }
 
-    uiManager.OnAutoPlayStopped();
+    uiManager?.OnAutoPlayStopped();
   }
 
   private IEnumerator AutoPlayDelay(float delay)
@@ -937,11 +991,7 @@ public class GameManager : MonoBehaviour
         || HasTreasureHunt(lastResult.triggeredFeatures)
         || HasTreasureHunt(lastResult.activeFeature);
 
-    bool shouldTrigger = lastResult.treasureHuntData != null
-        ? isServerTriggered
-        : (isServerTriggered || (bonusCount >= minTriggerCount && HasRequiredReelsForBonus(lastResult.resultMatrix)));
-
-    if (shouldTrigger)
+    if (isServerTriggered)
     {
       Debug.Log($"[TreasureHunt] Feature Triggered! (Bonus symbols: {bonusCount}, Server triggered: {isServerTriggered})");
       pendingTreasureHunt = true;

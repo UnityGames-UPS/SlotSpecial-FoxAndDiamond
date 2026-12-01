@@ -452,19 +452,6 @@ public class SlotView : MonoBehaviour
       return Random.Range(0, symbolSprites != null ? symbolSprites.Length : 12);
   }
 
-  // Returns a random paying symbol that is NOT Wild, Scatter, or Bonus.
-  private int RandomNonWildSymbolId()
-  {
-    if (gameManager?.gameConfig?.symbols != null && gameManager.gameConfig.symbols.Count > 0)
-    {
-      var nonWilds = gameManager.gameConfig.symbols.FindAll(s => s != null && !IsWildSymbol(s.id) && !s.isWild && !s.isScatter && s.id != goldenCatSymbolId && s.id != bonusSymbolId);
-      if (nonWilds.Count > 0)
-        return nonWilds[Random.Range(0, nonWilds.Count)].id;
-    }
-    int max = symbolSprites != null ? symbolSprites.Length : 12;
-    return Random.Range(3, max);
-  }
-
   private SlotSymbolView ResultCell(int col, int row)
   {
     if (resultCells == null || col < 0 || col >= resultCells.Count) return null;
@@ -506,8 +493,7 @@ public class SlotView : MonoBehaviour
           Debug.LogError($"[SlotView] resultCells has no cell at col {col}, row {row} — check the Inspector wiring.");
           continue;
         }
-        int visualSymbolId = (stickyWilds.ContainsKey(cell)) ? RandomNonWildSymbolId() : symbolId;
-        ApplySymbol(cell, visualSymbolId);
+        ApplySymbol(cell, symbolId);
       }
     }
   }
@@ -561,6 +547,7 @@ public class SlotView : MonoBehaviour
     for (int i = 0; i < strip.Count; i++)
     {
       if (strip[i] == null) continue;
+      strip[i].SetSymbolAlpha(1f);
       ApplySymbol(strip[i], RandomFillerSymbolId());
     }
   }
@@ -593,7 +580,7 @@ public class SlotView : MonoBehaviour
     {
       if (column?.cells == null) continue;
       foreach (var cell in column.cells)
-        if (cell != null) cell.ResetVisualState();
+        if (cell != null && !stickyWilds.ContainsKey(cell)) cell.ResetVisualState();
     }
   }
 
@@ -622,11 +609,6 @@ public class SlotView : MonoBehaviour
     DisableAllOverlays();
     ResetAllCellVisuals();
     StopAllGoldenEffects();
-
-    foreach (var cell in stickyWilds.Keys)
-    {
-      if (cell != null) ApplySymbol(cell, RandomNonWildSymbolId());
-    }
 
     // ResetAllCellVisuals already hid any locker still up from an interrupted reveal; this
     // drops our claim on those cells so the new round starts from an empty list.
@@ -863,15 +845,19 @@ public class SlotView : MonoBehaviour
 
           stickyWilds[cell] = wildGo;
         }
+
+        if (cell != null && stickyWilds.ContainsKey(cell))
+          cell.SetSymbolAlpha(0f, 0.2f);
       }
     }
   }
 
   internal void ClearStickyWilds()
   {
-    foreach (var go in stickyWilds.Values)
+    foreach (var kvp in stickyWilds)
     {
-      if (go != null) Destroy(go);
+      if (kvp.Key != null) kvp.Key.SetSymbolAlpha(1f);
+      if (kvp.Value != null) Destroy(kvp.Value);
     }
     stickyWilds.Clear();
   }
@@ -1521,7 +1507,7 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
   /// </param>
   private void KillWinTweens(bool stopCoroutine = true, bool interruptedBySpin = true)
   {
-    payCalculator?.ResetLines();
+    if (payCalculator != null) payCalculator.ResetLines();
     foreach (var tween in winTweens) tween?.Kill();
     winTweens.Clear();
 
@@ -1537,7 +1523,7 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
       {
         if (column?.cells == null) continue;
         foreach (var cell in column.cells)
-          if (cell != null) cell.ResetVisualState();
+          if (cell != null && !stickyWilds.ContainsKey(cell)) cell.ResetVisualState();
       }
     }
     // ResetVisualState above already put every lifted cell back home.
@@ -1557,9 +1543,9 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
     // and cancelling them here would tear them down the moment they opened.
     if (interruptedBySpin)
     {
-      winPopup?.CancelImmediate();
-      freeSpinPresenter?.CancelImmediate();
-      AudioManager.Instance?.StopWin();
+      if (winPopup != null) winPopup.CancelImmediate();
+      if (freeSpinPresenter != null) freeSpinPresenter.CancelImmediate();
+      if (AudioManager.Instance != null) AudioManager.Instance.StopWin();
     }
   }
 
@@ -1575,7 +1561,7 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
   private void OnDestroy()
   {
     KillAllTweens();
-    KillWinTweens();
+    KillWinTweens(stopCoroutine: true, interruptedBySpin: false);
     ClearStickyWilds();
   }
   private void DrawAllWinLines(List<WinLine> winLines)

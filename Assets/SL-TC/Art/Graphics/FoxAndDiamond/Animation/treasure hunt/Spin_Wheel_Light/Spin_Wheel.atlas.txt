@@ -1,0 +1,12 @@
+Spin_Wheel.png
+size:705,390
+filter:Linear,Linear
+pma:true
+1
+bounds:2,20,368,367
+offsets:2,2,372,371
+rotate:90
+2
+bounds:371,2,386,332
+offsets:1,1,388,335
+rotate:90
