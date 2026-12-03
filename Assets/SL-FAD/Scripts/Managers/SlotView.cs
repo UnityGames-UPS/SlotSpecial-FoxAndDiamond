@@ -1020,8 +1020,8 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
     // Raise the darkening panel once, for the whole presentation. See winOverlayHeld.
     if (winAnimationLayer != null)
     {
-      winOverlayHeld = true;
-      SetWinOverlayActive(true);
+      // winOverlayHeld = true;
+      // SetWinOverlayActive(true);
     }
 
     // ---- WIN POPUP: fades in over stage 1 repeating underneath --------------------------
@@ -1066,6 +1066,9 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
       onComplete?.Invoke();
       yield break;
     }
+
+    if (allWinPositions.Count > 0)
+      yield return StartCoroutine(ShowAndPlayWin(allWinPositions));
 
     onComplete?.Invoke();
 
@@ -1112,22 +1115,25 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
   /// </summary>
   private SlotSymbolView LinePayoutCell(WinLine winLine)
   {
-    int chosenFlat = -1;
+    if (winLine == null || winLine.positions == null || winLine.positions.Count == 0)
+      return null;
 
     foreach (int flatIndex in winLine.positions)
     {
       DecodeFlatIndex(flatIndex, out int col, out int row);
       if (col == winTextColumnIndex)
-      {
-        chosenFlat = flatIndex;
-        break;
-      }
+        return ResultCell(col, row);
     }
 
-    if (chosenFlat < 0) chosenFlat = winLine.positions[winLine.positions.Count - 1];
+    var paylines = gameManager?.gameConfig?.paylines;
+    if (paylines != null && winLine.lineId >= 0 && winLine.lineId < paylines.Count)
+    {
+      var rowIndices = paylines[winLine.lineId];
+      if (rowIndices != null && winTextColumnIndex >= 0 && winTextColumnIndex < rowIndices.Count)
+        return ResultCell(winTextColumnIndex, rowIndices[winTextColumnIndex]);
+    }
 
-    DecodeFlatIndex(chosenFlat, out int textCol, out int textRow);
-    return ResultCell(textCol, textRow);
+    return null;
   }
 
   /// <summary>
@@ -1299,10 +1305,48 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
     liftedWinCells.Clear();
   }
 
+  internal void PlayVisibleSymbolsLoop(string animationName = "Loop", float delay = 0f)
+  {
+    if (resultCells == null) return;
+
+    if (delay > 0f)
+    {
+      if (winAnimationCoroutine != null) StopCoroutine(winAnimationCoroutine);
+      winAnimationCoroutine = StartCoroutine(PlayVisibleSymbolsLoopAfterDelay(animationName, delay));
+      return;
+    }
+
+    var staged = new List<SlotSymbolView>();
+    foreach (var column in resultCells)
+    {
+      if (column?.cells == null) continue;
+      foreach (var cell in column.cells)
+      {
+        if (cell == null) continue;
+        if (stickyWilds.ContainsKey(cell)) continue;
+        if (cell.StageSpineAnimation(animationName, null, null, loop: true))
+        {
+          cell.SetSymbolAlpha(1f);
+          staged.Add(cell);
+        }
+      }
+    }
+
+    foreach (var cell in staged)
+      cell.StartStagedAnimation();
+  }
+
+  private IEnumerator PlayVisibleSymbolsLoopAfterDelay(string animationName, float delay)
+  {
+    yield return new WaitForSeconds(delay);
+    winAnimationCoroutine = null;
+    if (!isSpinning) PlayVisibleSymbolsLoop(animationName);
+  }
+
   internal void ShowNoWinOverlay()
   {
-    winOverlayHeld = true;
-    SetWinOverlayActive(true);
+    // winOverlayHeld = true;
+    // SetWinOverlayActive(true);
   }
 
   /// <summary>Drop the presentation's claim on the darkening panel and take it down.</summary>
@@ -1322,8 +1366,8 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
   /// </summary>
   internal void HoldOverlayForFeature()
   {
-    featureOverlayHeld = true;
-    SetWinOverlayActive(true);
+    // featureOverlayHeld = true;
+    // SetWinOverlayActive(true);
     EnforceWinLayerOrder();
   }
   internal IEnumerator PlayScatterTriggerAnimation()
@@ -1427,15 +1471,17 @@ private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action on
   private void SetWinOverlayActive(bool active)
   {
     // While the reels are spinning, the black overlay must always remain disabled.
-    if (active && isSpinning) return;
+    // if (active && isSpinning) return;
 
     // EITHER hold blocks a hide, and the feature hold is the stronger of the two. A free-spin
     // intro deliberately starts a spin while its popups are still up, and that spin's
     // StartSpin -> KillWinTweens -> ReleaseWinOverlay would otherwise take the panel down out
     // from under them. Only FadeOutOverlay clears the feature hold.
     if (!active && (winOverlayHeld || featureOverlayHeld)) return;
-    if (winDarkenOverlay != null && winDarkenOverlay.activeSelf != active)
-      winDarkenOverlay.SetActive(active);
+    if (!active && winDarkenOverlay != null && winDarkenOverlay.activeSelf)
+      winDarkenOverlay.SetActive(false);
+    // if (winDarkenOverlay != null && winDarkenOverlay.activeSelf != active)
+    //   winDarkenOverlay.SetActive(active);
   }
 
   #endregion

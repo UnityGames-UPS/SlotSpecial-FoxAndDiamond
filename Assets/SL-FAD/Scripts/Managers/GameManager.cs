@@ -439,7 +439,8 @@ public class GameManager : MonoBehaviour
     }
     else
     {
-      if (!pendingTreasureHunt) slotView?.ShowNoWinOverlay();
+      // if (!pendingTreasureHunt) slotView?.ShowNoWinOverlay();
+      if (!pendingTreasureHunt && pendingRound == null) slotView?.PlayVisibleSymbolsLoop(delay: 0.4f);
       OnWinAnimationComplete();
     }
   }
@@ -886,6 +887,7 @@ public class GameManager : MonoBehaviour
     }
 
     slotView?.ClearStickyWilds();
+    slotView?.PlayVisibleSymbolsLoop();
 
     isInFreeSpins = false;
     freeSpinsRemaining = 0;

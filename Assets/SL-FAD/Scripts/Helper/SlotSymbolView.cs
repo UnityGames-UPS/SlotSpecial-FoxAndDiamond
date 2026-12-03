@@ -147,6 +147,7 @@ public class SlotSymbolView : MonoBehaviour
 
     if (winLineText == null)
       winLineText = transform.Find("WinLineText")?.GetComponent<TMPro.TMP_Text>();
+    HideWinText(0f);
 
   }
 
