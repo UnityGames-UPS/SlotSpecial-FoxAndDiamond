@@ -1813,9 +1813,9 @@ public class UIManager : MonoBehaviour
         {
             spine.gameObject.SetActive(true);
             ResetSpine(spine);
-            var entry = spine.AnimationState?.SetAnimation(0, "pop_up", false);
+            var entry = spine.AnimationState?.SetAnimation(0, "Pop_Up", false);
             if (entry != null) entry.MixDuration = 0f;
-            spine.AnimationState?.AddAnimation(0, "loop", true, 0f);
+            spine.AnimationState?.AddAnimation(0, "Loop", true, 0f);
             spine.Update(0f);
             if (youWinTreasureHuntClip != null)
             {

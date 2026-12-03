@@ -36,6 +36,8 @@ public class BonusManager : MonoBehaviour
     [SerializeField] private ParticleSystem coinParticleEffect;
     [SerializeField] private TrailRenderer coinTrailRenderer;
     [SerializeField] private Transform coinTargetPosition;
+    [SerializeField] private Vector2 landscapeCoinTargetPosition;
+    [SerializeField] private Vector2 portraitCoinTargetPosition;
     [SerializeField] private RectTransform[] coinImages;
     [SerializeField] private float trailMoveDuration = 0.75f;
     [SerializeField] private float coinMoveDuration = 0.75f;
@@ -279,6 +281,11 @@ public class BonusManager : MonoBehaviour
                 _boardGameRT.localScale = targetScale == Vector3.zero ? Vector3.one : targetScale;
             }
         }
+
+        if (coinTargetPosition is RectTransform coinTargetRT)
+        {
+            coinTargetRT.anchoredPosition = isPortrait ? portraitCoinTargetPosition : landscapeCoinTargetPosition;
+        }
     }
 
     #region Treasure Hunt Feature
@@ -486,15 +493,15 @@ public class BonusManager : MonoBehaviour
             ResetPortraitLoadingScreenSettings();
         }
 
+        HideTileSpineEffects();
+        HideTileWinText();
+        if (BonusPanel) BonusPanel.SetActive(false);
+
         if (endScreen != null)
         {
             AudioManager.Instance?.PlayFreeSpinRewarded();
             yield return PlayLoadingScreen(endScreen, isPortraitEnd ? "portrait" : "landscape", hideAfter: true);
         }
-
-        HideTileSpineEffects();
-        HideTileWinText();
-        if (BonusPanel) BonusPanel.SetActive(false);
 
         if (portraitBottomBar) portraitBottomBar.SetActive(true);
         if (landscapeBottomBar) landscapeBottomBar.SetActive(true);
@@ -551,7 +558,7 @@ public class BonusManager : MonoBehaviour
     private void ApplyPortraitLoadingScreenSettings()
     {
         if (WinPanelimageLan != null) WinPanelimageLan.SetActive(false);
-        SetPortraitObjY(100f);
+        // SetPortraitObjY(100f);
         if (coinParticleEffect != null) coinParticleEffect.transform.localScale = new Vector3(0.5f, 0.5f, 0.5f);
         if (coinTrailRenderer != null)
         {
@@ -563,7 +570,7 @@ public class BonusManager : MonoBehaviour
     private void ResetPortraitLoadingScreenSettings()
     {
         if (WinPanelimageLan != null) WinPanelimageLan.SetActive(true);
-        SetPortraitObjY(0f);
+        // SetPortraitObjY(0f);
         if (coinParticleEffect != null) coinParticleEffect.transform.localScale = Vector3.one;
         if (coinTrailRenderer != null)
         {
@@ -1007,6 +1014,8 @@ public class BonusManager : MonoBehaviour
         activeWheel.transform.DOKill();
         activeWheel.transform.localScale = Vector3.zero;
         activeWheel.SetActive(true);
+        if (diceSpine != null) diceSpine.gameObject.SetActive(false);
+        if (diceSpinePort != null) diceSpinePort.gameObject.SetActive(false);
         if (spinBtn != null)
         {
             spinBtn.gameObject.SetActive(true);
@@ -1053,12 +1062,14 @@ public class BonusManager : MonoBehaviour
         yield return activeWheel.transform.DOScale(Vector3.zero, 0.35f).SetEase(Ease.InBack).WaitForCompletion();
         activeWheel.SetActive(false);
         if (spinBtn != null) spinBtn.gameObject.SetActive(false);
+        if (diceSpine != null) diceSpine.gameObject.SetActive(true);
+        if (diceSpinePort != null) diceSpinePort.gameObject.SetActive(true);
 
         if (isExtraChance)
         {
             _rollsRemaining = Mathf.Max(0, payload?.chancesRemaining ?? _rollsRemaining);
             UpdateRollsDisplay(_rollsRemaining);
-            AudioManager.Instance?.PlayFreeSpinRewarded();
+            // AudioManager.Instance?.PlayFreeSpinRewarded();
             if (RemainingRollsTextLandscape) RemainingRollsTextLandscape.transform.DOPunchScale(Vector3.one * 0.4f, 0.4f, 5, 0.5f);
             if (RemainingRollsTextPortrait) RemainingRollsTextPortrait.transform.DOPunchScale(Vector3.one * 0.4f, 0.4f, 5, 0.5f);
             if (string.Equals(payload?.wheelPrize, "SPEED_BOOST", System.StringComparison.OrdinalIgnoreCase))
