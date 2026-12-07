@@ -560,12 +560,16 @@ internal class FreeSpinPresenter : MonoBehaviour
 
     SetCollectButton(false);
 
-    float shrinkDuration = 0.5f;
+    float shrinkDuration = 0.33f;
     if (spine != null)
     {
       var track = spine.AnimationState?.SetAnimation(0, congratsEndAnim, loop: false);
-      if (track != null && track.Animation != null)
-        shrinkDuration = track.Animation.Duration;
+      if (track != null)
+      {
+        track.MixDuration = 0f;
+        if (track.Animation != null)
+          shrinkDuration = Mathf.Min(track.Animation.Duration, 0.33f);
+      }
     }
 
     if (congratsTotalWinText != null)

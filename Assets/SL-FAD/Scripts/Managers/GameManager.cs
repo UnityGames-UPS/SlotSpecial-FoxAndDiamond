@@ -82,6 +82,7 @@ public class GameManager : MonoBehaviour
   {
     StopAllCoroutines();
     freeSpinPresenter?.CancelImmediate();
+    (bonusManager != null ? bonusManager : BonusManager.Instance)?.CancelImmediate();
     slotView?.ClearStickyWilds();
 
     gameConfig = config;
@@ -428,7 +429,7 @@ public class GameManager : MonoBehaviour
     // if (pendingRound != null && pigMeters != null)
     //   pigMeters.EnterTriggerState(pendingRound.contributors);
 
-    if (lastResult != null && lastResult.winLines != null && lastResult.winLines.Count > 0)
+    if (lastResult != null && lastResult.winLines != null && lastResult.winLines.Count > 0 && slotView != null)
     {
       slotView.ShowWinLineAnimation(lastResult.winLines, OnWinAnimationComplete);
     }
@@ -440,7 +441,7 @@ public class GameManager : MonoBehaviour
     else
     {
       // if (!pendingTreasureHunt) slotView?.ShowNoWinOverlay();
-      if (!pendingTreasureHunt && pendingRound == null) slotView?.PlayVisibleSymbolsLoop(delay: 0.4f);
+      if (!isInFreeSpins && !isAutoPlaying && !pendingTreasureHunt && pendingRound == null) slotView?.PlayVisibleSymbolsLoop(delay: 0.4f);
       OnWinAnimationComplete();
     }
   }

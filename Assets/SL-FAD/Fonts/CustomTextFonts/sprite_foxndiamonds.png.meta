@@ -342,6 +342,28 @@ TextureImporter:
       indices: 
       edges: []
       weights: []
+    - serializedVersion: 2
+      name: sprite_foxndiamonds_10
+      rect:
+        serializedVersion: 2
+        x: 665
+        y: 71
+        width: 136
+        height: 450
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 831289b4c2e4595419e5aeb678197133
+      internalID: -1779137162
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
     outline: []
     customData: 
     physicsShape: []
@@ -360,6 +382,7 @@ TextureImporter:
     nameFileIdTable:
       sprite_foxndiamonds_0: 773322576
       sprite_foxndiamonds_1: 1983785315
+      sprite_foxndiamonds_10: -1779137162
       sprite_foxndiamonds_2: -16547608
       sprite_foxndiamonds_3: -123609953
       sprite_foxndiamonds_4: 1211142573

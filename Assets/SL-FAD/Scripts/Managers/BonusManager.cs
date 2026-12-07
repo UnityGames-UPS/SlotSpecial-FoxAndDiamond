@@ -160,7 +160,7 @@ public class BonusManager : MonoBehaviour
         set => enableHoppingAnimation = value;
     }
 
-    public static BonusManager Instance { get; private set; }
+    public static BonusManager Instance { get; internal set; }
     internal bool IsBonusRoundActive { get; private set; }
 
     private void Awake()
@@ -251,6 +251,25 @@ public class BonusManager : MonoBehaviour
         ResetSpine(GetLoadingSpine(huntEndLoadingScreenLandscape));
     }
 
+    internal void CancelImmediate()
+    {
+        StopAllCoroutines();
+        IsBonusRoundActive = false;
+        _isRolling = false;
+        _rollRequested = false;
+        _winCountTween?.Kill();
+        _winCountTween = null;
+        HideTileSpineEffects();
+        HideTileWinText();
+        if (BonusPanel != null) BonusPanel.SetActive(false);
+        if (wheelLandscape != null) wheelLandscape.SetActive(false);
+        if (wheelPortrait != null) wheelPortrait.SetActive(false);
+        if (huntLoadingScreenPortrait != null) huntLoadingScreenPortrait.SetActive(false);
+        if (huntLoadingScreenLandscape != null) huntLoadingScreenLandscape.SetActive(false);
+        if (huntEndLoadingScreenPortrait != null) huntEndLoadingScreenPortrait.SetActive(false);
+        if (huntEndLoadingScreenLandscape != null) huntEndLoadingScreenLandscape.SetActive(false);
+    }
+
     private OrientationChange GetOrientationChange()
     {
         if (orientationChange != null) return orientationChange;
@@ -265,6 +284,7 @@ public class BonusManager : MonoBehaviour
         if (LandscapeBackground != null) LandscapeBackground.SetActive(!isPortrait);
         if (LandScapeEnvironment != null) LandScapeEnvironment.SetActive(!isPortrait);
         if (PortraitBackground != null) PortraitBackground.SetActive(isPortrait);
+        if (WinPanelimageLan != null) WinPanelimageLan.SetActive(!isPortrait);
 
         if (portraitPanelObject != null && IsBonusRoundActive)
         {
@@ -557,7 +577,6 @@ public class BonusManager : MonoBehaviour
 
     private void ApplyPortraitLoadingScreenSettings()
     {
-        if (WinPanelimageLan != null) WinPanelimageLan.SetActive(false);
         // SetPortraitObjY(100f);
         if (coinParticleEffect != null) coinParticleEffect.transform.localScale = new Vector3(0.5f, 0.5f, 0.5f);
         if (coinTrailRenderer != null)
@@ -569,7 +588,6 @@ public class BonusManager : MonoBehaviour
 
     private void ResetPortraitLoadingScreenSettings()
     {
-        if (WinPanelimageLan != null) WinPanelimageLan.SetActive(true);
         // SetPortraitObjY(0f);
         if (coinParticleEffect != null) coinParticleEffect.transform.localScale = Vector3.one;
         if (coinTrailRenderer != null)
@@ -1283,7 +1301,10 @@ public class BonusManager : MonoBehaviour
         {
             SetBonusText(TotalWinTextLandscape, TotalWinTextPortrait, SpriteNumberFormatter.FormatFixed(v, decimals, grouping: false));
         }).SetEase(Ease.Linear);
-        yield return _winCountTween.WaitForCompletion();
+        if (Application.isPlaying && _winCountTween != null && _winCountTween.IsActive())
+            yield return _winCountTween.WaitForCompletion();
+        else
+            _winCountTween?.Kill();
         _winCountTween = null;
         SetBonusText(TotalWinTextLandscape, TotalWinTextPortrait, SpriteNumberFormatter.FormatFixed(toAmount, decimals, grouping: false));
     }
