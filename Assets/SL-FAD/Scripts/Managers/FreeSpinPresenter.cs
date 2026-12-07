@@ -98,7 +98,8 @@ internal class FreeSpinPresenter : MonoBehaviour
   [SerializeField] private float catCarBackgroundSwitchAt = 0.4f;
   [SerializeField] private CanvasGroup catCarTransitionBlackScreen;
   [Header("Free Spin Transition Animation")]
-  [SerializeField] private Spine.Unity.SkeletonGraphic transitionSpine;
+  [SerializeField] private Spine.Unity.SkeletonGraphic foxTransitionSpine;
+  [SerializeField] private Spine.Unity.SkeletonGraphic cashTransitionSpine;
   [SerializeField] private string transitionAnimName = "animation";
   [SerializeField] private CanvasGroup catTransitionBlackScreen;
   [SerializeField] private float blackScreenFadeOutDuration = 0.5f;
@@ -721,7 +722,7 @@ internal class FreeSpinPresenter : MonoBehaviour
 
   private IEnumerator PlayTransitionAnimation(FreeSpinRound round)
   {
-      if (transitionSpine == null) yield break;
+      if (foxTransitionSpine == null && cashTransitionSpine == null) yield break;
 
       // 1. Show the solid black screen
       if (catTransitionBlackScreen != null)
@@ -732,20 +733,32 @@ internal class FreeSpinPresenter : MonoBehaviour
       }
 
       // 2. Enable spine first so OnEnable runs and AnimationState is valid, then set animation.
-      transitionSpine.gameObject.SetActive(true);
-      if (!transitionSpine.IsValid || transitionSpine.AnimationState == null)
+      float spineDuration = 0f;
+      Spine.Unity.SkeletonGraphic[] transitionSpines = { foxTransitionSpine, cashTransitionSpine };
+      foreach (var spine in transitionSpines)
       {
-          transitionSpine.Initialize(true);
+          if (spine == null) continue;
+          spine.gameObject.SetActive(true);
+          if (!spine.IsValid || spine.AnimationState == null)
+          {
+              spine.Initialize(true);
+          }
+          spine.Skeleton?.SetToSetupPose();
+          spine.AnimationState?.ClearTracks();
+          var track = spine.AnimationState?.SetAnimation(0, transitionAnimName, loop: false);
+          if (track != null && track.Animation != null)
+          {
+              spineDuration = Mathf.Max(spineDuration, track.Animation.Duration);
+          }
       }
-      transitionSpine.Skeleton?.SetToSetupPose();
-      transitionSpine.AnimationState?.ClearTracks();
-      var track = transitionSpine.AnimationState?.SetAnimation(0, transitionAnimName, loop: false);
-
-      float spineDuration = (track != null && track.Animation != null) ? track.Animation.Duration : 1.5f;
+      if (spineDuration <= 0f) spineDuration = 1.5f;
       yield return new WaitForSeconds(spineDuration);
 
       // 3. Hide the Spine animation
-      transitionSpine.gameObject.SetActive(false);
+      foreach (var spine in transitionSpines)
+      {
+          if (spine != null) spine.gameObject.SetActive(false);
+      }
 
       // 4. Swap background & top counter while still black
       if (uiManager != null)
@@ -794,10 +807,13 @@ internal class FreeSpinPresenter : MonoBehaviour
       congratsSpine.Skeleton?.SetToSetupPose();
     }
 
-    if (transitionSpine != null && transitionSpine.IsValid)
+    foreach (var spine in new[] { foxTransitionSpine, cashTransitionSpine })
     {
-      transitionSpine.AnimationState?.ClearTracks();
-      transitionSpine.Skeleton?.SetToSetupPose();
+      if (spine != null && spine.IsValid)
+      {
+        spine.AnimationState?.ClearTracks();
+        spine.Skeleton?.SetToSetupPose();
+      }
     }
 
     if (triggeredSpine != null && triggeredSpine.IsValid)
