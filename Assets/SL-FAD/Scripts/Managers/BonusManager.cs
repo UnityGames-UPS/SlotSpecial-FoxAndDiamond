@@ -13,6 +13,8 @@ public class BonusManager : MonoBehaviour
     [SerializeField] private GameObject huntLoadingScreenLandscape;
     [SerializeField] private GameObject landscapeBottomBar;
     [SerializeField] private GameObject portraitBottomBar;
+    [SerializeField] private GameObject landscapeBottomBarBG;
+    [SerializeField] private GameObject portraitBottomBarBG;
 
     [Header("Spine Loading Screen")]
     [SerializeField] private SkeletonGraphic huntLoadingSpinePortrait;
@@ -57,15 +59,21 @@ public class BonusManager : MonoBehaviour
 
     private Tween _winCountTween;
     private Coroutine _tileWinCoroutine;
+    private bool _isWheelSpinOpen, _wheelSpinClicked;
+    private Tween _wheelTween;
+    private int _activeLoadingPhase; // 0 = none, 1 = start, 2 = end
 
     [Header("BonusBoard Screen Settings")]
     [SerializeField] private Vector2 LandscapeBoardPosition;
     [SerializeField] private Vector2 PortraitBoardPosition;
+    [SerializeField] private Vector2 SquareBoardPosition = new Vector2(0f, -250f);
     [SerializeField] private Vector3 LandscapeBoardScale;
     [SerializeField] private Vector3 PortraitBoardScale;
+    [SerializeField] private Vector3 SquareBoardScale = new Vector3(0.8f, 0.8f, 0.8f);
 
     [Header("BoardGame References")]
     [SerializeField] private GameObject boardGame;
+    [SerializeField] private GameObject buildingObject;
     [SerializeField] private Transform characterSpawnPoint;
     [SerializeField] private GameObject CharacterParent;
     [SerializeField] private GameObject Character;
@@ -190,15 +198,12 @@ public class BonusManager : MonoBehaviour
     {
         HideTileSpineEffects();
         BindRollButtons();
+        if (wheelSpinBtnLandscape) wheelSpinBtnLandscape.onClick.AddListener(() => _wheelSpinClicked = true);
+        if (wheelSpinBtnPortrait) wheelSpinBtnPortrait.onClick.AddListener(() => _wheelSpinClicked = true);
 
         if (stepPause <= 0f) stepPause = 0.1f;
         if (hopDuration < 0.2f) hopDuration = 0.22f;
         if (markerMoveEase == Ease.Linear && !enableHoppingAnimation) markerMoveEase = Ease.OutQuad;
-
-        var oc = GetOrientationChange();
-        HandleOrientationChange(oc != null ? oc.CurrentMode : OrientationChange.OrientationMode.Landscape, Screen.width, Screen.height);
-        if (wheelLandscape != null) wheelLandscape.SetActive(false);
-        if (wheelPortrait != null) wheelPortrait.SetActive(false);
     }
 
     private void BindRollButtons()
@@ -226,23 +231,16 @@ public class BonusManager : MonoBehaviour
     private void OnEnable()
     {
         OrientationChange.OnOrientationChanged += HandleOrientationChange;
-        var oc = GetOrientationChange();
-        if (oc != null)
-        {
-            oc.OnOrientationChangedInstance += HandleOrientationChange;
-        }
+        HandleOrientationChange(GetOrientationChange()?.CurrentMode ?? OrientationChange.OrientationMode.Landscape, Screen.width, Screen.height);
     }
 
     private void OnDisable()
     {
         IsBonusRoundActive = false;
+        _isWheelSpinOpen = false; _activeLoadingPhase = 0; _wheelTween?.Kill(); _wheelTween = null;
         _winCountTween?.Kill();
         HideTileWinText();
         OrientationChange.OnOrientationChanged -= HandleOrientationChange;
-        if (orientationChange != null)
-        {
-            orientationChange.OnOrientationChangedInstance -= HandleOrientationChange;
-        }
         ResetSpine(huntLoadingSpinePortrait);
         ResetSpine(huntLoadingSpineLandscape);
         ResetSpine(GetLoadingSpine(huntLoadingScreenPortrait));
@@ -254,9 +252,11 @@ public class BonusManager : MonoBehaviour
     internal void CancelImmediate()
     {
         StopAllCoroutines();
+        bool wasBonus = IsBonusRoundActive;
         IsBonusRoundActive = false;
         _isRolling = false;
         _rollRequested = false;
+        _isWheelSpinOpen = false; _activeLoadingPhase = 0; _wheelTween?.Kill(); _wheelTween = null;
         _winCountTween?.Kill();
         _winCountTween = null;
         HideTileSpineEffects();
@@ -268,6 +268,13 @@ public class BonusManager : MonoBehaviour
         if (huntLoadingScreenLandscape != null) huntLoadingScreenLandscape.SetActive(false);
         if (huntEndLoadingScreenPortrait != null) huntEndLoadingScreenPortrait.SetActive(false);
         if (huntEndLoadingScreenLandscape != null) huntEndLoadingScreenLandscape.SetActive(false);
+        if (wasBonus)
+        {
+            if (portraitBottomBar) portraitBottomBar.SetActive(true);
+            if (landscapeBottomBar) landscapeBottomBar.SetActive(true);
+            if (portraitBottomBarBG) portraitBottomBarBG.SetActive(true);
+            if (landscapeBottomBarBG) landscapeBottomBarBG.SetActive(true);
+        }
     }
 
     private OrientationChange GetOrientationChange()
@@ -285,27 +292,51 @@ public class BonusManager : MonoBehaviour
         if (LandScapeEnvironment != null) LandScapeEnvironment.SetActive(!isPortrait);
         if (PortraitBackground != null) PortraitBackground.SetActive(isPortrait);
         if (WinPanelimageLan != null) WinPanelimageLan.SetActive(!isPortrait);
+        if (buildingObject != null) buildingObject.SetActive(!isPortrait);
 
-        if (portraitPanelObject != null && IsBonusRoundActive)
-        {
-            portraitPanelObject.SetActive(false);
-        }
+        if (isPortrait)
+            ApplyPortraitLoadingScreenSettings();
+        else
+            ResetPortraitLoadingScreenSettings();
 
-        if (boardGame != null)
-        {
-            if (_boardGameRT == null) _boardGameRT = boardGame.GetComponent<RectTransform>();
-            if (_boardGameRT != null)
-            {
-                _boardGameRT.anchoredPosition = isPortrait ? PortraitBoardPosition : LandscapeBoardPosition;
-                Vector3 targetScale = isPortrait ? (PortraitBoardScale != Vector3.zero ? PortraitBoardScale : new Vector3(0.63f, 0.63f, 0.63f)) : LandscapeBoardScale;
-                _boardGameRT.localScale = targetScale == Vector3.zero ? Vector3.one : targetScale;
-            }
-        }
+        ApplyBoardTransform(isPortrait, width, height);
 
         if (coinTargetPosition is RectTransform coinTargetRT)
         {
             coinTargetRT.anchoredPosition = isPortrait ? portraitCoinTargetPosition : landscapeCoinTargetPosition;
         }
+
+        if (wheelLandscape) wheelLandscape.SetActive(_isWheelSpinOpen && !isPortrait);
+        if (wheelPortrait) wheelPortrait.SetActive(_isWheelSpinOpen && isPortrait);
+        if (diceSpine) diceSpine.gameObject.SetActive(!_isWheelSpinOpen && !isPortrait);
+        if (diceSpinePort) diceSpinePort.gameObject.SetActive(!_isWheelSpinOpen && isPortrait);
+        if (_activeLoadingPhase == 1) { if (huntLoadingScreenLandscape) huntLoadingScreenLandscape.SetActive(!isPortrait); if (huntLoadingScreenPortrait) huntLoadingScreenPortrait.SetActive(isPortrait); }
+        else if (_activeLoadingPhase == 2) { if (huntEndLoadingScreenLandscape) huntEndLoadingScreenLandscape.SetActive(!isPortrait); if (huntEndLoadingScreenPortrait) huntEndLoadingScreenPortrait.SetActive(isPortrait); }
+    }
+
+    private void ApplyBoardTransform(bool isPortrait, int width, int height)
+    {
+        if (boardGame == null) return;
+        if (_boardGameRT == null) _boardGameRT = boardGame.GetComponent<RectTransform>();
+        if (_boardGameRT == null) return;
+
+        if (!isPortrait)
+        {
+            _boardGameRT.anchoredPosition = LandscapeBoardPosition;
+            _boardGameRT.localScale = LandscapeBoardScale == Vector3.zero ? Vector3.one : LandscapeBoardScale;
+            return;
+        }
+
+        const float minAspect = 1080f / 1920f;
+        const float maxAspect = 4056f / 4056f;
+        float currentAspect = (width > 0 && height > 0) ? (float)width / height : minAspect;
+        float t = Mathf.InverseLerp(minAspect, maxAspect, currentAspect);
+
+        Vector3 portraitScale = PortraitBoardScale != Vector3.zero ? PortraitBoardScale : new Vector3(0.63f, 0.63f, 0.63f);
+        Vector3 squareScale = SquareBoardScale != Vector3.zero ? SquareBoardScale : new Vector3(0.8f, 0.8f, 0.8f);
+
+        _boardGameRT.anchoredPosition = Vector2.Lerp(PortraitBoardPosition, SquareBoardPosition, t);
+        _boardGameRT.localScale = Vector3.Lerp(portraitScale, squareScale, t);
     }
 
     #region Treasure Hunt Feature
@@ -333,21 +364,21 @@ public class BonusManager : MonoBehaviour
                 Debug.LogWarning($"[TreasureHunt] Primary loading screen was null for {(isPortrait ? "portrait" : "landscape")}; fell back to available screen.");
         }
 
-        if (isPortrait || screen == huntLoadingScreenPortrait)
-        {
-            ApplyPortraitLoadingScreenSettings();
-        }
-
         AudioManager.Instance?.PlayFreeSpinBg();
 
         if (screen != null)
+        {
+            _activeLoadingPhase = 1;
             yield return PlayLoadingScreen(screen, isPortrait ? "portrait" : "landscape", hideAfter: false);
+        }
 
         slotManager?.SettleSymbolsForFeature();
         slotManager?.ReleaseFeatureOverlay();
 
         if (portraitBottomBar) portraitBottomBar.SetActive(false);
         if (landscapeBottomBar) landscapeBottomBar.SetActive(false);
+        if (portraitBottomBarBG) portraitBottomBarBG.SetActive(false);
+        if (landscapeBottomBarBG) landscapeBottomBarBG.SetActive(false);
 
         if (BonusPanel)
         {
@@ -355,7 +386,9 @@ public class BonusManager : MonoBehaviour
             HandleOrientationChange(oc != null ? oc.CurrentMode : OrientationChange.OrientationMode.Landscape, Screen.width, Screen.height);
         }
 
-        if (screen != null) screen.SetActive(false);
+        _activeLoadingPhase = 0;
+        if (huntLoadingScreenPortrait) huntLoadingScreenPortrait.SetActive(false);
+        if (huntLoadingScreenLandscape) huntLoadingScreenLandscape.SetActive(false);
 
 
         EnsureBoardAndMarkerConfigured();
@@ -508,10 +541,6 @@ public class BonusManager : MonoBehaviour
         var ocEnd = GetOrientationChange();
         bool isPortraitEnd = ocEnd != null ? ocEnd.CurrentMode == OrientationChange.OrientationMode.MobilePortrait : isPortrait;
         GameObject endScreen = isPortraitEnd ? huntEndLoadingScreenPortrait : huntEndLoadingScreenLandscape;
-        if (isPortraitEnd || endScreen == huntEndLoadingScreenPortrait)
-        {
-            ResetPortraitLoadingScreenSettings();
-        }
 
         HideTileSpineEffects();
         HideTileWinText();
@@ -520,11 +549,19 @@ public class BonusManager : MonoBehaviour
         if (endScreen != null)
         {
             AudioManager.Instance?.PlayFreeSpinRewarded();
+            _activeLoadingPhase = 2;
             yield return PlayLoadingScreen(endScreen, isPortraitEnd ? "portrait" : "landscape", hideAfter: true);
+            _activeLoadingPhase = 0;
+            if (huntEndLoadingScreenPortrait) huntEndLoadingScreenPortrait.SetActive(false);
+            if (huntEndLoadingScreenLandscape) huntEndLoadingScreenLandscape.SetActive(false);
         }
+
+        IsBonusRoundActive = false;
 
         if (portraitBottomBar) portraitBottomBar.SetActive(true);
         if (landscapeBottomBar) landscapeBottomBar.SetActive(true);
+        if (portraitBottomBarBG) portraitBottomBarBG.SetActive(true);
+        if (landscapeBottomBarBG) landscapeBottomBarBG.SetActive(true);
 
         if (uiManager != null)
             yield return uiManager.ShowTreasureHuntWinPopup(_bonusTotalWin);
@@ -532,12 +569,6 @@ public class BonusManager : MonoBehaviour
         if (gameManager == null || !gameManager.isInFreeSpins)
         {
             AudioManager.Instance?.PlayMainBg();
-        }
-
-        IsBonusRoundActive = false;
-        if (ocEnd != null && ocEnd.CurrentMode == OrientationChange.OrientationMode.MobilePortrait)
-        {
-            if (portraitPanelObject != null) portraitPanelObject.SetActive(true);
         }
     }
 
@@ -669,18 +700,9 @@ public class BonusManager : MonoBehaviour
 
     private void EnsureBoardAndMarkerConfigured()
     {
-        if (boardGame != null)
-        {
-            if (_boardGameRT == null) _boardGameRT = boardGame.GetComponent<RectTransform>();
-            var oc = GetOrientationChange();
-            bool isPortrait = oc != null && oc.CurrentMode == OrientationChange.OrientationMode.MobilePortrait;
-            if (_boardGameRT != null)
-            {
-                _boardGameRT.anchoredPosition = isPortrait ? PortraitBoardPosition : LandscapeBoardPosition;
-                Vector3 targetScale = isPortrait ? (PortraitBoardScale != Vector3.zero ? PortraitBoardScale : new Vector3(0.63f, 0.63f, 0.63f)) : LandscapeBoardScale;
-                _boardGameRT.localScale = targetScale == Vector3.zero ? Vector3.one : targetScale;
-            }
-        }
+        var oc = GetOrientationChange();
+        bool isPortrait = oc != null && oc.CurrentMode == OrientationChange.OrientationMode.MobilePortrait;
+        ApplyBoardTransform(isPortrait, Screen.width, Screen.height);
 
         if (CharacterParent != null)
         {
@@ -1011,46 +1033,29 @@ public class BonusManager : MonoBehaviour
 
     private IEnumerator PlayWheelSpinRoutine(BonusResultPayload payload)
     {
-        var oc = GetOrientationChange();
-        bool isPortrait = oc != null && oc.CurrentMode == OrientationChange.OrientationMode.MobilePortrait;
-        GameObject activeWheel = isPortrait ? wheelPortrait : wheelLandscape;
-        GameObject inactiveWheel = isPortrait ? wheelLandscape : wheelPortrait;
-        RectTransform activeWheelTransform = isPortrait ? wheelTransformPortrait : wheelTransformLandscape;
-        Button spinBtn = isPortrait ? wheelSpinBtnPortrait : wheelSpinBtnLandscape;
+        RectTransform wtLand = wheelTransformLandscape ? wheelTransformLandscape : (wheelLandscape ? wheelLandscape.transform.Find("wheelbg") as RectTransform : null);
+        RectTransform wtPort = wheelTransformPortrait ? wheelTransformPortrait : (wheelPortrait ? wheelPortrait.transform.Find("wheelbg") as RectTransform : null);
+        if (!wheelLandscape && !wheelPortrait) yield break;
 
-        if (inactiveWheel != null) inactiveWheel.SetActive(false);
-        if (activeWheelTransform == null && activeWheel != null)
-        {
-            activeWheelTransform = activeWheel.transform.Find("wheelbg") as RectTransform
-                ?? activeWheel.GetComponentInChildren<RectTransform>();
-        }
-        if (activeWheel == null || activeWheelTransform == null) yield break;
+        void SetScale(float s) { Vector3 v = Vector3.one * s; if (wheelLandscape) wheelLandscape.transform.localScale = v; if (wheelPortrait) wheelPortrait.transform.localScale = v; }
+        void SetAngle(float z) { Vector3 v = new Vector3(0f, 0f, z); if (wtLand) wtLand.localEulerAngles = v; if (wtPort) wtPort.localEulerAngles = v; }
 
-        activeWheelTransform.DOKill();
-        activeWheelTransform.localEulerAngles = Vector3.zero;
+        _wheelTween?.Kill();
+        _isWheelSpinOpen = true;
+        SetAngle(0f); SetScale(0f);
+        if (wheelSpinBtnLandscape) { wheelSpinBtnLandscape.gameObject.SetActive(true); wheelSpinBtnLandscape.interactable = false; }
+        if (wheelSpinBtnPortrait) { wheelSpinBtnPortrait.gameObject.SetActive(true); wheelSpinBtnPortrait.interactable = false; }
+        HandleOrientationChange(GetOrientationChange()?.CurrentMode ?? OrientationChange.OrientationMode.Landscape, Screen.width, Screen.height);
 
-        activeWheel.transform.DOKill();
-        activeWheel.transform.localScale = Vector3.zero;
-        activeWheel.SetActive(true);
-        if (diceSpine != null) diceSpine.gameObject.SetActive(false);
-        if (diceSpinePort != null) diceSpinePort.gameObject.SetActive(false);
-        if (spinBtn != null)
-        {
-            spinBtn.gameObject.SetActive(true);
-            spinBtn.interactable = true;
-        }
-        yield return activeWheel.transform.DOScale(Vector3.one, 0.45f).SetEase(Ease.OutBack).WaitForCompletion();
+        yield return (_wheelTween = DOVirtual.Float(0f, 1f, 0.45f, SetScale).SetEase(Ease.OutBack)).WaitForCompletion();
 
-        bool clicked = false;
-        UnityEngine.Events.UnityAction onClick = () => clicked = true;
-        if (spinBtn != null) spinBtn.onClick.AddListener(onClick);
+        _wheelSpinClicked = false;
+        if (wheelSpinBtnLandscape) wheelSpinBtnLandscape.interactable = true;
+        if (wheelSpinBtnPortrait) wheelSpinBtnPortrait.interactable = true;
         float t = Time.time;
-        yield return new WaitUntil(() => clicked || Time.time - t >= 5f);
-        if (spinBtn != null)
-        {
-            spinBtn.onClick.RemoveListener(onClick);
-            spinBtn.interactable = false;
-        }
+        yield return new WaitUntil(() => _wheelSpinClicked || Time.time - t >= 5f);
+        if (wheelSpinBtnLandscape) wheelSpinBtnLandscape.interactable = false;
+        if (wheelSpinBtnPortrait) wheelSpinBtnPortrait.interactable = false;
 
         bool isCoinPrize = (!string.IsNullOrEmpty(payload?.wheelPrize) &&
                             payload.wheelPrize.IndexOf("COIN", System.StringComparison.OrdinalIgnoreCase) >= 0) ||
@@ -1071,17 +1076,15 @@ public class BonusManager : MonoBehaviour
         float targetAngle = angles[Random.Range(0, angles.Length)];
 
         AudioManager.Instance?.PlayButton();
-        yield return activeWheelTransform.DORotate(new Vector3(0, 0, -(1440f + targetAngle)), 3.5f, RotateMode.FastBeyond360)
-            .SetEase(Ease.OutCubic).WaitForCompletion();
-        activeWheelTransform.localEulerAngles = new Vector3(0, 0, -targetAngle);
+        yield return (_wheelTween = DOVirtual.Float(0f, -(1440f + targetAngle), 3.5f, SetAngle).SetEase(Ease.OutCubic)).WaitForCompletion();
+        SetAngle(-targetAngle);
 
         yield return new WaitForSeconds(1.0f);
 
-        yield return activeWheel.transform.DOScale(Vector3.zero, 0.35f).SetEase(Ease.InBack).WaitForCompletion();
-        activeWheel.SetActive(false);
-        if (spinBtn != null) spinBtn.gameObject.SetActive(false);
-        if (diceSpine != null) diceSpine.gameObject.SetActive(true);
-        if (diceSpinePort != null) diceSpinePort.gameObject.SetActive(true);
+        yield return (_wheelTween = DOVirtual.Float(1f, 0f, 0.35f, SetScale).SetEase(Ease.InBack)).WaitForCompletion();
+        _isWheelSpinOpen = false;
+        _wheelTween = null;
+        HandleOrientationChange(GetOrientationChange()?.CurrentMode ?? OrientationChange.OrientationMode.Landscape, Screen.width, Screen.height);
 
         if (isExtraChance)
         {
@@ -1231,10 +1234,11 @@ public class BonusManager : MonoBehaviour
         else
             AudioManager.Instance?.PlayButton();
 
-        if (RollButton != null)
+        Button activeRoll = (GetOrientationChange()?.CurrentMode == OrientationChange.OrientationMode.MobilePortrait && rollButtonPortrait) ? rollButtonPortrait : RollButton;
+        if (activeRoll != null)
         {
-            RollButton.transform.DOKill();
-            RollButton.transform.DOPunchScale(Vector3.one * 0.15f, 0.2f, 5, 0.5f);
+            activeRoll.transform.DOComplete();
+            activeRoll.transform.DOPunchScale(Vector3.one * 0.15f, 0.2f, 5, 0.5f);
         }
 
         if (!IsBonusRoundActive)

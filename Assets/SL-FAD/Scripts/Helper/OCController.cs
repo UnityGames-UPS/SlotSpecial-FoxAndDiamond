@@ -65,19 +65,11 @@ public class OCController : MonoBehaviour
     private void OnEnable()
     {
         OrientationChange.OnOrientationChanged += HandleOrientationChange;
-        if (orientationChange != null)
-        {
-            orientationChange.OnOrientationChangedInstance += HandleOrientationChange;
-        }
     }
 
     private void OnDisable()
     {
         OrientationChange.OnOrientationChanged -= HandleOrientationChange;
-        if (orientationChange != null)
-        {
-            orientationChange.OnOrientationChangedInstance -= HandleOrientationChange;
-        }
     }
 
     private void HandleOrientationChange(OrientationChange.OrientationMode mode, int width, int height)
@@ -85,7 +77,6 @@ public class OCController : MonoBehaviour
         KillActiveTweens();
 
         bool isMobilePortrait = (mode == OrientationChange.OrientationMode.MobilePortrait);
-        bool isBonusActive = BonusManager.Instance != null && BonusManager.Instance.IsBonusRoundActive;
 
         // 1. Toggle Landscape vs Portrait Panel Objects
         if (landscapePanelObject != null)
@@ -94,7 +85,7 @@ public class OCController : MonoBehaviour
         }
         if (portraitPanelObject != null)
         {
-            portraitPanelObject.SetActive(isMobilePortrait && !isBonusActive);
+            portraitPanelObject.SetActive(isMobilePortrait);
         }
 
         // 2. Update Canvas Scaler Reference Resolution
@@ -161,36 +152,36 @@ public class OCController : MonoBehaviour
         }
 
         // 6. Update Info Page Scroll Object Height (1080 for Landscape, 1920 for Mobile Portrait)
-        if (infoPageScrollObject != null)
-        {
-            float targetHeight = isMobilePortrait ? 1920f : 1080f;
-            Vector2 targetScrollSize = new Vector2(infoPageScrollObject.sizeDelta.x, targetHeight);
-            if (transitionDuration > 0)
-            {
-                Tween scrollTween = infoPageScrollObject.DOSizeDelta(targetScrollSize, transitionDuration).SetEase(Ease.OutCubic);
-                activeTweens.Add(scrollTween);
-            }
-            else
-            {
-                infoPageScrollObject.sizeDelta = targetScrollSize;
-            }
-        }
+        // if (infoPageScrollObject != null)
+        // {
+        //     float targetHeight = isMobilePortrait ? 1920f : 1080f;
+        //     Vector2 targetScrollSize = new Vector2(infoPageScrollObject.sizeDelta.x, targetHeight);
+        //     if (transitionDuration > 0)
+        //     {
+        //         Tween scrollTween = infoPageScrollObject.DOSizeDelta(targetScrollSize, transitionDuration).SetEase(Ease.OutCubic);
+        //         activeTweens.Add(scrollTween);
+        //     }
+        //     else
+        //     {
+        //         infoPageScrollObject.sizeDelta = targetScrollSize;
+        //     }
+        // }
 
-        // 7. Update Guide Scroll Object Height (1080 for Landscape, 1920 for Mobile Portrait)
-        if (guideScrollObject != null)
-        {
-            float targetHeight = isMobilePortrait ? 1920f : 1080f;
-            Vector2 targetScrollSize = new Vector2(guideScrollObject.sizeDelta.x, targetHeight);
-            if (transitionDuration > 0)
-            {
-                Tween scrollTween = guideScrollObject.DOSizeDelta(targetScrollSize, transitionDuration).SetEase(Ease.OutCubic);
-                activeTweens.Add(scrollTween);
-            }
-            else
-            {
-                guideScrollObject.sizeDelta = targetScrollSize;
-            }
-        }
+        // // 7. Update Guide Scroll Object Height (1080 for Landscape, 1920 for Mobile Portrait)
+        // if (guideScrollObject != null)
+        // {
+        //     float targetHeight = isMobilePortrait ? 1920f : 1080f;
+        //     Vector2 targetScrollSize = new Vector2(guideScrollObject.sizeDelta.x, targetHeight);
+        //     if (transitionDuration > 0)
+        //     {
+        //         Tween scrollTween = guideScrollObject.DOSizeDelta(targetScrollSize, transitionDuration).SetEase(Ease.OutCubic);
+        //         activeTweens.Add(scrollTween);
+        //     }
+        //     else
+        //     {
+        //         guideScrollObject.sizeDelta = targetScrollSize;
+        //     }
+        // }
     }
 
     private void KillActiveTweens()
